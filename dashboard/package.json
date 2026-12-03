@@ -1,0 +1,15 @@
+{
+  "name": "analytics-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.jsx --bundle --minify --jsx=automatic --format=iife --target=es2020 --define:process.env.NODE_ENV='\"production\"' --outfile=../public/dashboard.js"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
