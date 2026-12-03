@@ -473,6 +473,7 @@ async fn the_developer_s_own_browser_reads_the_dashboard_locally(app: Applicatio
         .assert_ok()
         .assert_see("Analytics");
     app.get("/_analytics/dashboard.js").await.assert_ok();
+    app.get("/_analytics/dashboard.css").await.assert_ok();
     app.get("/_analytics/api/stats").await.assert_ok();
     // A page on another site that points its name at this machine isn't the developer.
     app.get("/_analytics/api/stats")

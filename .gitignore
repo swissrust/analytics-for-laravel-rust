@@ -3,3 +3,5 @@
 /storage
 /.cargo
 /dashboard/node_modules
+/dashboard/dist
+*.tsbuildinfo

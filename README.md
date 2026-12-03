@@ -8,6 +8,8 @@ Self-hosted, privacy-friendly web analytics for [Laravel for Rust](https://larav
 
 ![The dashboard](https://raw.githubusercontent.com/swissrust/analytics-for-laravel-rust/main/art/dashboard.png)
 
+![Real user monitoring](https://raw.githubusercontent.com/swissrust/analytics-for-laravel-rust/main/art/real-users.png)
+
 ```rust
 Application::configure().with_providers(|providers| {
     providers.add(analytics::AnalyticsServiceProvider);
@@ -245,6 +247,8 @@ Paths are patterns: `*` stands for one segment, `**` for any number.
 ## The dashboard
 
 `/_analytics` shows the report: the totals with their change against the span before, a chart, pages, sources, places, devices, goals, events, funnels, pages that weren't found, and [real user monitoring](#real-user-monitoring). Click a row to filter by it.
+
+It is built with [shadcn/ui](https://ui.shadcn.com) and [Recharts](https://recharts.org), follows the system's light or dark theme, and is embedded in the package: your application needs no build step for it, and it loads nothing from another server, not even its font. Its source is in the repository's `dashboard` directory; `npm install && npm run build` there rebuilds the embedded files.
 
 Who may read it:
 

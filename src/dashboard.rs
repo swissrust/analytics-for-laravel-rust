@@ -74,6 +74,14 @@ pub async fn show() -> Response {
     )
 }
 
+/// `GET /_analytics/dashboard.css`: the dashboard's stylesheet, with its font.
+pub async fn stylesheet() -> Response {
+    page(
+        include_str!("../public/dashboard.css"),
+        "text/css; charset=utf-8",
+    )
+}
+
 /// `GET /_analytics/dashboard.js`: the dashboard's script.
 pub async fn script() -> Response {
     page(

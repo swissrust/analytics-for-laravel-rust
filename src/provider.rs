@@ -84,6 +84,7 @@ impl ServiceProvider for AnalyticsServiceProvider {
                     route.middleware(dashboard::reach).group(|route| {
                         route.get("/_analytics", dashboard::show);
                         route.get("/_analytics/dashboard.js", dashboard::script);
+                        route.get("/_analytics/dashboard.css", dashboard::stylesheet);
                     });
                     route.middleware(dashboard::authorize).group(|route| {
                         route.get("/_analytics/api/stats", dashboard::stats);

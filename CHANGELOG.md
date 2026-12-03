@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- A new dashboard, built with shadcn/ui and Recharts: cards for the headline numbers, charts with tooltips, tabs for visitors and real users, and a light and a dark theme that follow the system. The view is part of the address (`/_analytics#real-users`).
+- The dashboard is now two embedded files, a script and a stylesheet with its font. Nothing is loaded from another server.
+
 ## 0.2.0
 
 Real user monitoring.
