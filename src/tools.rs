@@ -19,6 +19,7 @@ pub(crate) fn register() {
         .optional_integer("limit", "How many rows each list has at most (1 to 100). By default 10.")
         .closed_world()
         .idempotent()
+        .requires("analytics.read")
         .handle(|arguments| async move {
             let mut stats = crate::stats(period_of(&arguments), filter_of(&arguments))
                 .await
@@ -70,6 +71,7 @@ pub(crate) fn register() {
         .text("before", "The earlier time span, as two dates: 2026-01-01..2026-01-07.")
         .closed_world()
         .idempotent()
+        .requires("analytics.read")
         .handle(|arguments| async move {
             let before = arguments["before"].as_str().unwrap_or_default();
             let filter = filter_of(&arguments);
@@ -120,6 +122,7 @@ pub(crate) fn register() {
         .optional_integer("limit", "How many rows each list has at most (1 to 100). By default 10.")
         .closed_world()
         .idempotent()
+        .requires("analytics.read")
         .handle(|arguments| async move {
             let stats = crate::stats(period_of(&arguments), filter_of(&arguments))
                 .await
@@ -154,6 +157,7 @@ pub(crate) fn register() {
         )
         .closed_world()
         .idempotent()
+        .requires("analytics.read")
         .handle(|_| async {
             let visitors = crate::live().await.map_err(|error| error.to_string())?;
 

@@ -313,6 +313,8 @@ With the [MCP package](https://crates.io/crates/mcp-for-laravel-rust) installed,
 
 So you can ask: *which pages lost visitors since last week's release?*, *is the docs page slow for mobile visitors?*, or *which script fails in Safari?* The numbers are anonymous counts. `ANALYTICS_AGENT_TOOLS=false` keeps them from agents.
 
+A caller with a token of its own (`MCP_TOKENS`) needs an ability for these tools: `analytics.read` for `analytics_report`, `analytics_compare`, `analytics_real_users`, `analytics_live`. The owner of `MCP_TOKEN` and `mcp:serve` at the terminal may call them all.
+
 The package ships an [agent skill](https://agentskills.io), which `laravel mcp:install` writes to `.agents/skills`.
 
 ## Behind a proxy

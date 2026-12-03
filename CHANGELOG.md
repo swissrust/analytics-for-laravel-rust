@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- The tools for agents need an ability from callers with a token of their own: `analytics.read` for `analytics_report`, `analytics_compare`, `analytics_real_users`, `analytics_live`. Nothing changes for `MCP_TOKEN` and for `mcp:serve`.
+- Needs MCP for Laravel Rust 1.2.
+
 ## 0.3.0
 
 - A new dashboard, built with shadcn/ui and Recharts: cards for the headline numbers, charts with tooltips, tabs for visitors and real users, and a light and a dark theme that follow the system. The view is part of the address (`/_analytics#real-users`).
