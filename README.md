@@ -18,6 +18,58 @@ Application::configure().with_providers(|providers| {
 
 That is the whole setup: run `laravel migrate`, and open `/_analytics`.
 
+Say you sent a newsletter about your new pricing page, and want to know whether anyone came, from where, and whether they ordered. Page views are counted already. Name the order where it happens, and tell reports that it counts as success:
+
+```rust
+// In the handler that places the order
+analytics::event("order.placed").with("plan", "team").record().await;
+
+// Where your application registers its services
+analytics::goal("Ordered", analytics::Step::event("order.placed"));
+```
+
+```sh
+laravel analytics:report 7d --path /pricing
+```
+
+The report, without its tables of pages, countries, and devices:
+
+```text
+2026-11-27 to 2026-12-03: 2621 visitors (+11% against the span before), 2621 visits, 2621 page views, 29.2% bounced, 76 seconds a visit.
+┌──────────────────┬──────────┬────────────┐
+│ Source           ┆ Visitors ┆ Page views │
+╞══════════════════╪══════════╪════════════╡
+│ newsletter       ┆ 874      ┆ 874        │
+│ Google           ┆ 766      ┆ 766        │
+│ Direct           ┆ 654      ┆ 654        │
+│ blog.example.com ┆ 218      ┆ 218        │
+│ Hacker News      ┆ 109      ┆ 109        │
+└──────────────────┴──────────┴────────────┘
+┌─────────┬──────────┬────────┐
+│ Goal    ┆ Visitors ┆ Of all │
+╞═════════╪══════════╪════════╡
+│ Ordered ┆ 56       ┆ 2.1%   │
+└─────────┴──────────┴────────┘
+```
+
+Of the 2621 visitors who saw the pricing page, the newsletter brought 874, and 56 ordered. The dashboard shows the same, with a chart, and an agent can be [asked](#agents).
+
+What you gain over a script from an analytics service:
+
+- **Every visitor is counted.** The request is counted where it arrives, so there is nothing for an ad blocker to block.
+- **No cookie and no consent banner for a cookie.** A visitor is a number that changes every day, and nothing is stored in the browser. See [Privacy](#privacy).
+- **The numbers are rows in your own database**, not an account at another company.
+- **Nothing to run.** One provider and two tables: no queue, no second service, no build step.
+
+It counts visitors, not people: there are no returning visitors, no user journeys, and no session replays. See [What it doesn't do](#what-it-doesnt-do). And it counts visitors, not requests. Pick by the question you have:
+
+| Your question | Package | Where it runs |
+| --- | --- | --- |
+| Why is the page I am working on slow, and which line is it? | [Debugbar](https://github.com/swissrust/debugbar-for-laravel-rust) | Development: one request in depth |
+| What did the application do at about three, and why did that job fail? | [Mini Scope](https://github.com/swissrust/mini-scope-for-laravel-rust) | Development and production: every request, job, and command of the last 24 hours |
+| Is the application getting slower, blocking its threads, or leaking memory? | [Monitor](https://github.com/swissrust/monitor-for-laravel-rust) | Production: numbers per minute and per route |
+| How many people visit, from where, and which pages do they read? | **Analytics** | Production: visitors, not requests |
+
 - [Why count on the server](#why-count-on-the-server)
 - [Installation](#installation)
 - [What is counted](#what-is-counted)
@@ -234,6 +286,16 @@ analytics::funnel(
 );
 ```
 
+A report then has, for each step, how many visitors got there, their share of the step before (`rate`), and of the first step (`overall_rate`):
+
+| `step` | `visitors` | `rate` | `overall_rate` |
+| --- | --- | --- | --- |
+| `/cart` | 1092 | 100.0 | 100.0 |
+| `/checkout` | 364 | 33.3 | 33.3 |
+| `Event: order.placed` | 56 | 15.4 | 5.1 |
+
+Here two of three visitors leave between the cart and the checkout, and 15.4% of those who reach the checkout order.
+
 Register both where your application registers its services. They are read when a report is made, so a goal you add today also counts what happened last month. A funnel has 8 steps at most.
 
 Paths are patterns: `*` stands for one segment, `**` for any number.
@@ -278,7 +340,20 @@ use analytics::Filter;
 let stats = analytics::stats("7d", Filter::default()).await?;
 
 println!("{} visitors", stats.totals.visitors);
+
+for page in stats.pages.iter().take(3) {
+    println!("{} {} visitors, {} page views", page.path, page.visitors, page.pageviews);
+}
 ```
+
+```text
+4370 visitors
+/pricing 2621 visitors, 2621 page views
+/ 2513 visitors, 2732 page views
+/docs/installation 1528 visitors, 1528 page views
+```
+
+`Stats` has `totals`, `previous` (the totals of the span right before), `series` for the chart, and the lists the dashboard shows: `pages`, `sources`, `channels`, `mediums`, `campaigns`, `countries`, `languages`, `browsers`, `systems`, `devices`, `screens`, `events`, `goals`, `funnels`, `not_found`, `speed`, and `errors`.
 
 A time span is `today`, `yesterday`, `7d`, `30d` (any number of days), `month`, `12mo` (any number of months), or two dates as `2026-01-01..2026-01-31`. Days start and end in `ANALYTICS_TIMEZONE`.
 
@@ -298,7 +373,7 @@ let from_search = analytics::stats(
 .await?;
 ```
 
-A report can be narrowed by `path`, `source`, `channel`, `medium`, `campaign`, `country`, `device`, `browser`, `os`, and `language`.
+A report can be narrowed by `path`, `source`, `channel`, `medium`, `campaign`, `country`, `device`, `browser`, `os`, and `language`. A `path` keeps the visits that viewed such a page, and counts only the views of those pages.
 
 ### Agents
 
@@ -324,7 +399,9 @@ Two things need the proxy's help:
 - **The visitor's address.** Behind a load balancer, every request seems to come from the balancer, and visitors with the same browser would count as one. Trust your proxy, as the framework's middleware documentation describes, so that the application sees the real address:
 
   ```rust
-  middleware.trust_proxies(["10.0.0.0/8"]);
+  .with_middleware(|middleware, _| {
+      middleware.trust_proxies(["10.0.0.0/8"]);
+  })
   ```
 
 - **The country.** The package holds no address database. It reads the country from a header your proxy sets: Cloudflare's `CF-IPCountry` by default, or the one `ANALYTICS_COUNTRY_HEADER` names. Without such a header, reports have no countries.
