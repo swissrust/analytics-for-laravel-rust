@@ -172,6 +172,8 @@ Mark a link with `data-analytics-ignore` to keep it out of the outbound clicks.
 
 What a browser sends can be made up by whoever runs it. For numbers that matter, such as orders, record the [event on the server](#events).
 
+The endpoint the script sends to takes little: messages of up to 4 KB, only from your own pages, with numbers a browser could have measured, and so many a minute from one visitor (60) and from one address (600).
+
 ## Events
 
 Record what a page view doesn't tell:

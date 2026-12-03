@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- The script's endpoint also limits how much one address sends a minute, so that the limit for a visitor can't be passed by naming a different browser each time.
+
 ## 0.1.0
 
 - Page views are counted on the server, without cookies: HTML pages and Inertia visits that a person's browser asked for. Programs, prefetches, excluded paths, and ignored addresses are left out.

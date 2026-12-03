@@ -20,8 +20,11 @@ use crate::store::Recorder;
 
 /// The largest body the endpoint reads.
 const LARGEST_BODY: usize = 4096;
-/// How many messages one visitor may send a minute.
+/// How many messages one visitor may send a minute, and how many may come from one address,
+/// which an office shares. The second limit is what holds when a program sends under a
+/// different browser's name each time.
 const MOST_A_MINUTE: u32 = 60;
+const MOST_FROM_AN_ADDRESS: u32 = 600;
 
 /// What the script sends.
 #[derive(Debug, Deserialize)]
@@ -43,7 +46,8 @@ struct Sent {
     ttfb: Option<f64>,
 }
 
-/// How many messages each visitor sent in the current minute.
+/// How many messages each visitor, and each address, sent in the current minute. Both are
+/// known by a number that can't be turned back into an address.
 #[derive(Default)]
 pub(crate) struct Senders {
     minute: i64,
@@ -51,16 +55,16 @@ pub(crate) struct Senders {
 }
 
 impl Senders {
-    fn admits(&mut self, visitor: i64, now: i64) -> bool {
+    fn admits(&mut self, sender: i64, most: u32, now: i64) -> bool {
         let minute = now.div_euclid(60_000);
         if minute != self.minute {
             self.minute = minute;
             self.sent.clear();
         }
-        let sent = self.sent.entry(visitor).or_default();
+        let sent = self.sent.entry(sender).or_default();
         *sent += 1;
 
-        *sent <= MOST_A_MINUTE
+        *sent <= most
     }
 }
 
@@ -91,10 +95,20 @@ pub async fn store(
     let Some(seen) = crate::count::seen(&recorder, &config, &request, &sent.p).await else {
         return taken;
     };
-    let admitted = senders
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .admits(seen.visitor, seen.at);
+    let Ok(address) = recorder
+        .visitor(seen.at, &request.ip().to_string(), "", &request.host())
+        .await
+    else {
+        return taken;
+    };
+    let admitted = {
+        let mut senders = senders
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        senders.admits(address, MOST_FROM_AN_ADDRESS, seen.at)
+            && senders.admits(seen.visitor, MOST_A_MINUTE, seen.at)
+    };
     if !admitted {
         return taken;
     }
@@ -180,10 +194,10 @@ mod tests {
     fn a_visitor_only_sends_so_much_a_minute() {
         let mut senders = Senders::default();
 
-        assert!((0..MOST_A_MINUTE).all(|_| senders.admits(7, 1000)));
-        assert!(!senders.admits(7, 2000));
-        assert!(senders.admits(8, 2000));
-        assert!(senders.admits(7, 61_000));
+        assert!((0..MOST_A_MINUTE).all(|_| senders.admits(7, MOST_A_MINUTE, 1000)));
+        assert!(!senders.admits(7, MOST_A_MINUTE, 2000));
+        assert!(senders.admits(8, MOST_A_MINUTE, 2000));
+        assert!(senders.admits(7, MOST_A_MINUTE, 61_000));
     }
 
     #[test]

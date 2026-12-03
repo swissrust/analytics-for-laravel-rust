@@ -394,6 +394,20 @@ async fn the_script_s_endpoint_takes_little(app: Application) {
         .await;
     }
     assert!(today().await.totals.events < 62);
+
+    // Neither does one address, whatever browser it says it is each time.
+    for browser in 0..700 {
+        app.post("/_analytics/collect")
+            .header("user-agent", format!("{CHROME} Variant/{browser}"))
+            .header("sec-fetch-site", "same-origin")
+            .json(json!({ "t": "event", "p": "/", "n": "Clicked" }))
+            .await;
+    }
+    assert!(
+        today().await.totals.events < 610,
+        "{}",
+        today().await.totals.events
+    );
 }
 
 #[laravel::test(app = with_exclusions)]
