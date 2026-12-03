@@ -132,6 +132,8 @@ export function useReport(period: string, filter: Filter, token: string, onDenie
   }, [period, asked, token])
 
   useEffect(() => {
+    // Reading from the server is what this effect is for; its answer is the state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load()
     const timer = setInterval(load, REFRESH_EVERY)
     return () => clearInterval(timer)
