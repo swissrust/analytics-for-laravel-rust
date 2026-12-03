@@ -36,6 +36,17 @@ pub struct AnalyticsConfig {
     /// screen sizes, clicks on outbound links and downloads, and events of your own.
     #[env("ANALYTICS_SCRIPT", default = true)]
     pub script: bool,
+    /// Whether JavaScript errors in visitors' browsers are recorded. Their messages are stored
+    /// without what looks like an email address, a long number, or a token.
+    #[env("ANALYTICS_ERRORS", default = true)]
+    pub errors: bool,
+    /// Of how many visitors in a hundred speed is measured. Lower it on a site with so many
+    /// visitors that a part of them tells the same.
+    #[env("ANALYTICS_SPEED_SAMPLE", default = 100)]
+    pub speed_sample: u64,
+    /// Whether visitors whose browser sends `DNT: 1` or `Sec-GPC: 1` aren't counted at all.
+    #[env("ANALYTICS_HONOR_DO_NOT_TRACK", default = false)]
+    pub honor_do_not_track: bool,
     /// Whether AI agents may read reports through the application's MCP server.
     #[env("ANALYTICS_AGENT_TOOLS", default = true)]
     pub agent_tools: bool,

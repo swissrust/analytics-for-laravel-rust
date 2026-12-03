@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0
+
+Real user monitoring.
+
+- Each vital (LCP, INP, CLS, FCP, TTFB) is reported with its 50th, 75th, and 95th percentile, and the share of page loads that were good, fair, and poor.
+- The vitals over time, and by page, device, browser, country, and kind of connection.
+- Where a page load's time went: DNS, connecting, first byte, document ready, loaded.
+- Page changes without a full load, as Inertia makes them, are timed.
+- JavaScript errors in visitors' browsers are recorded, grouped by message and place. What looks like an email address, a long number, a token, or the query of an address is taken out of a message before it is stored. `ANALYTICS_ERRORS=false` turns them off.
+- The dashboard has a section for all of it, and agents the tool `analytics_real_users`.
+- `ANALYTICS_SPEED_SAMPLE` measures the speed for a part of the visitors only.
+- `ANALYTICS_HONOR_DO_NOT_TRACK` leaves out visitors whose browser sends `DNT: 1` or `Sec-GPC: 1`.
+- A screen's width is stored as one of four sizes, not as the exact width.
+- `Stats::speed` has more fields, and `Stats::errors` is new. `PageSpeed` gained `ttfb_ms`.
+
 ## 0.1.1
 
 - The script's endpoint also limits how much one address sends a minute, so that the limit for a visitor can't be passed by naming a different browser each time.

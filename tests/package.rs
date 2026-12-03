@@ -579,3 +579,165 @@ async fn old_hits_are_forgotten(app: Application) {
         .unwrap();
     assert_eq!(left, Some(1));
 }
+
+fn measuring_few() -> Application {
+    configure(vec![
+        ("ANALYTICS_SPEED_SAMPLE", "0"),
+        ("ANALYTICS_ERRORS", "false"),
+        ("ANALYTICS_HONOR_DO_NOT_TRACK", "true"),
+    ])
+    .create()
+}
+
+#[laravel::test(app = create)]
+async fn real_users_report_loads_page_changes_and_errors(app: Application) {
+    browse(&app, "/pricing", CHROME).await;
+    let load = json!({
+        "t": "speed", "p": "/pricing", "w": 1366, "lcp": 2100, "inp": 90, "cls": 0.02, "fcp": 1100, "ttfb": 300,
+        "dns": 12, "con": 48, "dom": 1500, "load": 2300, "net": "4g"
+    });
+    send(&app, load, "same-origin").await.assert_no_content();
+    send(
+        &app,
+        json!({ "t": "speed", "p": "/", "lcp": 5200, "net": "carrier-pigeon" }),
+        "same-origin",
+    )
+    .await;
+    send(
+        &app,
+        json!({ "t": "nav", "p": "/cart", "ms": 140.6 }),
+        "same-origin",
+    )
+    .await;
+    let error = json!({
+        "t": "error", "p": "/cart", "msg": "No account for anna@example.com (order 12345678)",
+        "src": "https://shop.test/build/app.js?v=9", "line": 10, "col": 5
+    });
+    send(&app, error.clone(), "same-origin")
+        .await
+        .assert_no_content();
+    send(&app, error, "same-origin").await;
+    send(
+        &app,
+        json!({ "t": "error", "p": "/", "msg": "   " }),
+        "same-origin",
+    )
+    .await;
+
+    let stats = today().await;
+    let speed = stats.speed.expect("speed was measured");
+    let lcp = speed
+        .vitals
+        .iter()
+        .find(|vital| vital.name == "LCP")
+        .unwrap();
+    let loading = speed.loading.expect("the load was broken down");
+    let changes = speed.page_changes.expect("a page change was timed");
+
+    assert_eq!(speed.samples, 2);
+    assert_eq!((lcp.samples, lcp.p50, lcp.p95), (2, 2100.0, 5200.0));
+    assert_eq!((lcp.good, lcp.poor), (50.0, 50.0));
+    assert_eq!(
+        (loading.dns_ms, loading.connect_ms),
+        (Some(12.0), Some(48.0))
+    );
+    assert_eq!(
+        (loading.dom_ms, loading.load_ms),
+        (Some(1500.0), Some(2300.0))
+    );
+    assert_eq!((changes.samples, changes.p75_ms), (1, 141.0));
+    assert_eq!(
+        speed.connections.len(),
+        1,
+        "a made-up kind of connection isn't one"
+    );
+    assert_eq!(speed.connections[0].name, "4g");
+    assert_eq!(speed.devices[0].name, "Desktop");
+    assert_eq!(
+        speed.series.iter().map(|point| point.samples).sum::<u64>(),
+        2
+    );
+
+    assert_eq!(stats.errors.len(), 1);
+    assert_eq!(
+        stats.errors[0].message,
+        "No account for [email] (order [number])"
+    );
+    assert_eq!(stats.errors[0].source, "/build/app.js:10:5");
+    assert_eq!((stats.errors[0].count, stats.errors[0].visitors), (2, 1));
+    assert_eq!(stats.errors[0].pages, ["/cart"]);
+    // Errors and measurements are no visits, and no events.
+    assert_eq!((stats.totals.visits, stats.totals.events), (1, 0));
+
+    // The exact width of a screen isn't kept, only its size.
+    let widths = db::query!("SELECT DISTINCT screen FROM analytics_hits WHERE screen IS NOT NULL")
+        .select()
+        .await
+        .unwrap();
+    assert_eq!(widths.len(), 1);
+    assert_eq!(widths[0].try_get::<i32>("screen").unwrap(), 1280);
+    let stored = format!(
+        "{:?}",
+        db::query!("SELECT name, meta FROM analytics_hits")
+            .select()
+            .await
+            .unwrap()
+    );
+    assert!(
+        !stored.contains("anna") && !stored.contains("12345678") && !stored.contains("v=9"),
+        "{stored}"
+    );
+
+    let told = mcp::testing::tool("analytics_real_users", json!({ "period": "today" })).await;
+    let report = told.assert_ok().structured();
+    assert_eq!(report["speed"]["samples"], 2);
+    assert_eq!(report["errors"][0]["count"], 2);
+}
+
+#[laravel::test(app = measuring_few)]
+async fn speed_is_sampled_errors_are_optional_and_do_not_track_is_honored(app: Application) {
+    browse(&app, "/", CHROME).await;
+    send(
+        &app,
+        json!({ "t": "speed", "p": "/", "lcp": 1000 }),
+        "same-origin",
+    )
+    .await;
+    send(
+        &app,
+        json!({ "t": "nav", "p": "/", "ms": 100 }),
+        "same-origin",
+    )
+    .await;
+    send(
+        &app,
+        json!({ "t": "error", "p": "/", "msg": "x is not a function" }),
+        "same-origin",
+    )
+    .await;
+    send(
+        &app,
+        json!({ "t": "event", "p": "/", "n": "Clicked" }),
+        "same-origin",
+    )
+    .await;
+    app.get("/pricing")
+        .header("user-agent", SAFARI)
+        .header("accept", "text/html")
+        .header("sec-gpc", "1")
+        .await
+        .assert_ok();
+    app.get("/pricing")
+        .header("user-agent", SAFARI)
+        .header("accept", "text/html")
+        .header("dnt", "1")
+        .await
+        .assert_ok();
+
+    let stats = today().await;
+
+    assert!(stats.speed.is_none());
+    assert!(stats.errors.is_empty());
+    assert_eq!(stats.totals.events, 1);
+    assert_eq!((stats.totals.visitors, stats.totals.pageviews), (1, 1));
+}

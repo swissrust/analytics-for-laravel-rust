@@ -67,11 +67,21 @@
   .bar { position: absolute; inset: 3px auto 3px 0; background: var(--wash); border-radius: 0 3px 3px 0; }
   td:first-child span { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
   .empty { color: var(--muted); font-size: 13px; padding: 8px 0 12px; margin: 0; }
-  .vitals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
-  .vital { border-left: 3px solid var(--rule); padding-left: 10px; }
-  .vital b { display: block; font: 600 20px var(--serif); }
-  .vital small { color: var(--muted); font-size: 12px; }
-  .good { border-color: var(--good); } .fair { border-color: var(--fair); } .poor { border-color: var(--poor); }
+  .wide, .wide + .grid { margin-top: 22px; }
+  .note { color: var(--muted); font-size: 13px; }
+  .vitals { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 18px; margin: 4px 0 18px; }
+  .vital { border-top: 3px solid var(--rule); padding-top: 8px; }
+  .vital b { display: block; font: 600 26px/1.2 var(--serif); font-variant-numeric: tabular-nums; }
+  .vital small { display: block; color: var(--muted); font-size: 12px; }
+  .vital.good { border-color: var(--good); } .vital.fair { border-color: var(--fair); } .vital.poor { border-color: var(--poor); }
+  .shares { display: flex; gap: 2px; height: 8px; margin: 9px 0 5px; }
+  .shares i { border-radius: 2px; min-width: 2px; }
+  i.good { background: var(--good); } i.fair { background: var(--fair); } i.poor { background: var(--poor); }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 11px var(--mono); color: var(--muted); margin-bottom: 4px; }
+  .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; }
+  .errors td:first-child strong { font-weight: 500; }
+  .errors td:first-child em { color: var(--muted); font: 12px var(--mono); }
+  code { font: 12px var(--mono); }
   .funnel li { list-style: none; margin: 0 0 8px; }
   .funnel ol { padding: 0; margin: 4px 0 14px; }
   .funnel .step { display: flex; justify-content: space-between; font-size: 13px; }

@@ -8,8 +8,9 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::goals::Step;
-use crate::hit::{DAY, EVENT, Hit, PAGE_VIEW, SPEED};
+use crate::hit::{DAY, ERROR, EVENT, Hit, PAGE_VIEW, SPEED};
 use crate::period::{Bucket, Period};
+use crate::rum::{Collector, ScriptError, Speed};
 use crate::source::Source;
 
 /// What narrows a report down. Each value is compared without regard to case.
@@ -62,6 +63,8 @@ pub struct Stats {
     pub not_found: Vec<Count>,
     /// How fast pages were for their visitors. `None` without the script.
     pub speed: Option<Speed>,
+    /// JavaScript errors in visitors' browsers, most frequent first.
+    pub errors: Vec<ScriptError>,
 }
 
 /// The time span of a report.
@@ -154,37 +157,6 @@ pub struct Count {
     pub count: u64,
 }
 
-/// How fast pages were for their visitors: the Core Web Vitals, measured in real browsers.
-/// Each number is the 75th percentile, which is how the vitals are judged.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Speed {
-    /// How many page loads were measured.
-    pub samples: u64,
-    /// Largest Contentful Paint, in milliseconds: when the main content was visible.
-    pub lcp_ms: Option<f64>,
-    /// Interaction to Next Paint, in milliseconds: how long the page took to react.
-    pub inp_ms: Option<f64>,
-    /// Cumulative Layout Shift: how much the page jumped around.
-    pub cls: Option<f64>,
-    /// First Contentful Paint, in milliseconds.
-    pub fcp_ms: Option<f64>,
-    /// Time to First Byte, in milliseconds: how long the server and the network took.
-    pub ttfb_ms: Option<f64>,
-    /// `good`, `needs improvement`, or `poor`: the worst of LCP, INP, and CLS.
-    pub rating: Option<&'static str>,
-    pub pages: Vec<PageSpeed>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PageSpeed {
-    pub path: String,
-    pub samples: u64,
-    pub lcp_ms: Option<f64>,
-    pub inp_ms: Option<f64>,
-    pub cls: Option<f64>,
-    pub rating: Option<&'static str>,
-}
-
 /// A visit with more page views than this is a program's, and isn't counted.
 const MOST_VIEWS_A_VISIT: usize = 300;
 /// The longest one page counts as looked at.
@@ -259,23 +231,13 @@ pub(crate) struct Aggregator {
     visitors: HashMap<i64, Visitor>,
     day: i64,
     totals: Sums,
-    speed: HashMap<String, Samples>,
+    rum: Collector,
 }
 
 #[derive(Default)]
 struct Sums {
     events: u64,
     lasted: i64,
-}
-
-#[derive(Default)]
-struct Samples {
-    count: u64,
-    lcp: Vec<i32>,
-    inp: Vec<i32>,
-    cls: Vec<i32>,
-    fcp: Vec<i32>,
-    ttfb: Vec<i32>,
 }
 
 impl Aggregator {
@@ -298,7 +260,7 @@ impl Aggregator {
             visitors: HashMap::new(),
             day: i64::MIN,
             totals: Sums::default(),
-            speed: HashMap::new(),
+            rum: Collector::default(),
         }
     }
 
@@ -331,8 +293,11 @@ impl Aggregator {
             }
             return;
         }
-        if hit.kind == SPEED {
-            self.count_speed(&hit);
+        if hit.kind == SPEED || hit.kind == ERROR {
+            self.count_measured(&hit);
+        }
+        if hit.kind == ERROR {
+            return;
         }
         // An event the application recorded outside a request has no visitor.
         if hit.visitor == 0 {
@@ -390,7 +355,8 @@ impl Aggregator {
         self.visitors.insert(hit.visitor, visitor);
     }
 
-    fn count_speed(&mut self, hit: &Hit) {
+    /// Takes what a browser measured or caught, when the filter lets its visitor in.
+    fn count_measured(&mut self, hit: &Hit) {
         let same = |wanted: &Option<String>, value: &Option<String>| {
             wanted.as_deref().is_none_or(|wanted| {
                 value
@@ -412,13 +378,12 @@ impl Aggregator {
             return;
         }
 
-        let samples = self.speed.entry(hit.path.clone()).or_default();
-        samples.count += 1;
-        samples.lcp.extend(hit.lcp);
-        samples.inp.extend(hit.inp);
-        samples.cls.extend(hit.cls);
-        samples.fcp.extend(hit.fcp);
-        samples.ttfb.extend(hit.ttfb);
+        if hit.kind == ERROR {
+            self.rum.add_error(hit);
+        } else {
+            let step = self.step_of(hit.at);
+            self.rum.add(hit, step);
+        }
     }
 
     fn close_everyone(&mut self) {
@@ -772,7 +737,8 @@ impl Aggregator {
             goals,
             funnels,
             not_found,
-            speed: speed_of(std::mem::take(&mut self.speed), limit),
+            errors: self.rum.errors(limit),
+            speed: std::mem::take(&mut self.rum).finish(&self.steps, limit),
         }
     }
 }
@@ -802,87 +768,6 @@ fn steps_taken(steps: &[Step], visit: &Visit) -> usize {
         }
     }
     taken
-}
-
-fn speed_of(by_page: HashMap<String, Samples>, limit: usize) -> Option<Speed> {
-    let mut all = Samples::default();
-    let mut pages: Vec<PageSpeed> = by_page
-        .into_iter()
-        .map(|(path, mut samples)| {
-            all.count += samples.count;
-            all.lcp.extend(&samples.lcp);
-            all.inp.extend(&samples.inp);
-            all.cls.extend(&samples.cls);
-            all.fcp.extend(&samples.fcp);
-            all.ttfb.extend(&samples.ttfb);
-
-            let (lcp_ms, inp_ms) = (p75(&mut samples.lcp), p75(&mut samples.inp));
-            let cls = p75(&mut samples.cls).map(|shift| shift / 1000.0);
-            PageSpeed {
-                path,
-                samples: samples.count,
-                lcp_ms,
-                inp_ms,
-                cls,
-                rating: rating_of(lcp_ms, inp_ms, cls),
-            }
-        })
-        .collect();
-    if all.count == 0 {
-        return None;
-    }
-    pages.sort_by(|a, b| b.samples.cmp(&a.samples).then_with(|| a.path.cmp(&b.path)));
-    pages.truncate(limit);
-
-    let (lcp_ms, inp_ms) = (p75(&mut all.lcp), p75(&mut all.inp));
-    let cls = p75(&mut all.cls).map(|shift| shift / 1000.0);
-
-    Some(Speed {
-        samples: all.count,
-        lcp_ms,
-        inp_ms,
-        cls,
-        fcp_ms: p75(&mut all.fcp),
-        ttfb_ms: p75(&mut all.ttfb),
-        rating: rating_of(lcp_ms, inp_ms, cls),
-        pages,
-    })
-}
-
-/// The value three quarters of the samples are at or below.
-fn p75(samples: &mut [i32]) -> Option<f64> {
-    if samples.is_empty() {
-        return None;
-    }
-    samples.sort_unstable();
-    let position = (samples.len() * 3).div_ceil(4).clamp(1, samples.len());
-
-    Some(f64::from(samples[position - 1]))
-}
-
-/// The worst of the three vitals, by the thresholds they are judged with.
-fn rating_of(lcp_ms: Option<f64>, inp_ms: Option<f64>, cls: Option<f64>) -> Option<&'static str> {
-    let rated = |value: Option<f64>, good: f64, poor: f64| {
-        value.map(|value| {
-            if value <= good {
-                0
-            } else if value <= poor {
-                1
-            } else {
-                2
-            }
-        })
-    };
-
-    [
-        rated(lcp_ms, 2500.0, 4000.0),
-        rated(inp_ms, 200.0, 500.0),
-        rated(cls, 0.1, 0.25),
-    ]
-    .into_iter()
-    .flatten()
-    .max()
-    .map(|worst| ["good", "needs improvement", "poor"][worst])
 }
 
 /// A share in percent, with one decimal.

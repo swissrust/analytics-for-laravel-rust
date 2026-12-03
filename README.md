@@ -21,7 +21,7 @@ That is the whole setup: run `laravel migrate`, and open `/_analytics`.
 - [What is counted](#what-is-counted)
 - [Privacy](#privacy)
 - [Where visitors come from](#where-visitors-come-from)
-- [The script](#the-script): [speed for real visitors](#speed-for-real-visitors), [events from the page](#events-from-the-page)
+- [The script](#the-script): [real user monitoring](#real-user-monitoring), [events from the page](#events-from-the-page)
 - [Events](#events)
 - [Goals and funnels](#goals-and-funnels)
 - [The dashboard](#the-dashboard)
@@ -104,6 +104,9 @@ Nothing that is stored names a person.
 - **Paths are stored without their query**, which is where tokens and email addresses end up.
 - **Of the referrer, only the host is kept**: `google.com`, not what was searched for.
 - **Click IDs** (`gclid`, `fbclid`, `msclkid`) are dropped. That there was one is remembered as a paid visit.
+- **A screen's width is stored as one of four sizes**, not as the exact width, which would help tell one visitor from another.
+- **Error messages are cleaned** of what looks like an email address, a long number, or a token before they are stored.
+- **Do Not Track is yours to honor.** Nothing here tracks a person, so by default every visitor is counted. With `ANALYTICS_HONOR_DO_NOT_TRACK=true`, visitors whose browser sends `DNT: 1` or `Sec-GPC: 1` aren't counted at all.
 
 Because a visitor's number only lasts a day, a person who comes on three days counts as three visitors in a report of a week. That is the price of not following anyone, and it is the same trade the privacy-friendly analytics services make.
 
@@ -133,10 +136,10 @@ The server sees every page view. A few things only the browser knows. Add the sc
 <script defer src="/_analytics/script.js"></script>
 ```
 
-`analytics::script_tag()` returns that tag. The script is 6 KB, sets no cookie, stores nothing, and sends to your own application. The package's own routes start no session either. It adds:
+`analytics::script_tag()` returns that tag. The script is 8 KB, sets no cookie, stores nothing, and sends to your own application. The package's own routes start no session either. It adds:
 
-- how fast pages were for their visitors,
-- screen sizes,
+- [real user monitoring](#real-user-monitoring): how fast pages were for their visitors, and which scripts failed,
+- screen sizes, as one of four classes,
 - clicks on links that lead to other sites (`Outbound Link`), and on files (`File Download`),
 - events of your own.
 
@@ -144,19 +147,32 @@ The server sees every page view. A few things only the browser knows. Add the sc
 
 A visitor can opt out for their own browser with `localStorage.setItem('analytics_ignore', '1')`: the script then sends nothing. Their page views are still counted on the server, as anonymous as everyone's.
 
-### Speed for real visitors
+### Real user monitoring
 
-The script measures the [Core Web Vitals](https://web.dev/articles/vitals) in each visitor's browser, and reports show their 75th percentile, which is how they are judged:
+A test from your own machine tells how fast the site is for you. Real user monitoring tells how fast it was for the people who visited: on their phones, their networks, and the browsers you don't use. The script measures in each visitor's browser, and the dashboard's **Real users** section shows:
 
-| Vital | Measures | Good | Poor |
-| --- | --- | --- | --- |
-| LCP, Largest Contentful Paint | When the main content was visible | up to 2.5 s | over 4 s |
-| INP, Interaction to Next Paint | How long the page took to react | up to 200 ms | over 500 ms |
-| CLS, Cumulative Layout Shift | How much the page jumped around | up to 0.1 | over 0.25 |
+- **The [Core Web Vitals](https://web.dev/articles/vitals)**, each with the share of page loads that were good, fair, and poor:
 
-First Contentful Paint and Time to First Byte are reported too. Each page gets its own numbers and a rating, so the slow page stands out.
+  | Vital | Measures | Good | Poor |
+  | --- | --- | --- | --- |
+  | LCP, Largest Contentful Paint | When the main content was visible | up to 2.5 s | over 4 s |
+  | INP, Interaction to Next Paint | How long the page took to react | up to 200 ms | over 500 ms |
+  | CLS, Cumulative Layout Shift | How much the page jumped around | up to 0.1 | over 0.25 |
+  | FCP, First Contentful Paint | When anything was visible | up to 1.8 s | over 3 s |
+  | TTFB, Time to First Byte | How long network and server took | up to 0.8 s | over 1.8 s |
 
-This is what your visitors experienced on their devices and networks, which no test from your own machine shows. To find out why a page is slow, see [Benchmark for Laravel Rust](https://crates.io/crates/benchmark-for-laravel-rust).
+- **Percentiles, not averages.** The headline number is the 75th percentile, which is how vitals are judged: three in four visitors had it this good or better. The 50th and the 95th are next to it, because the slowest visitors are the ones an average hides.
+- **Over time**, so that the release that made a page slower stands out.
+- **Slow for whom:** by page, device, browser, country, and kind of connection (`4g`, `3g`).
+- **Where a load's time went:** DNS, connecting, the first byte, the document being ready, everything being loaded.
+- **Page changes without a full load**, as [Inertia](https://inertiajs.com) makes them: from the click to the new page.
+- **JavaScript errors** your visitors ran into: the message, the script and the line, how often, for how many visitors, in which browsers, on which pages.
+
+Errors are where analytics could pick up something personal, because scripts put all sorts of things into their messages. So before a message is stored, what looks like an email address, a long number, a token, or the query of an address is taken out of it, and only the path of the script is kept. `ANALYTICS_ERRORS=false` records none.
+
+On a site with very many visitors, a part of them tells the same: `ANALYTICS_SPEED_SAMPLE=10` measures the speed for one visitor in ten.
+
+To find out *why* a page is slow, see [Benchmark for Laravel Rust](https://crates.io/crates/benchmark-for-laravel-rust).
 
 ### Events from the page
 
@@ -228,7 +244,7 @@ Paths are patterns: `*` stands for one segment, `**` for any number.
 
 ## The dashboard
 
-`/_analytics` shows the report: the totals with their change against the span before, a chart, pages, sources, places, devices, goals, events, funnels, speed, and pages that weren't found. Click a row to filter by it.
+`/_analytics` shows the report: the totals with their change against the span before, a chart, pages, sources, places, devices, goals, events, funnels, pages that weren't found, and [real user monitoring](#real-user-monitoring). Click a row to filter by it.
 
 Who may read it:
 
@@ -288,9 +304,10 @@ With the [MCP package](https://crates.io/crates/mcp-for-laravel-rust) installed,
 | --- | --- |
 | `analytics_report` | The report of a time span, with filters |
 | `analytics_compare` | Two time spans: which pages and sources gained or lost visitors |
+| `analytics_real_users` | Real user monitoring: the vitals, slow pages and for whom, and JavaScript errors |
 | `analytics_live` | How many visitors are on the site now |
 
-So you can ask: *which pages lost visitors since last week's release?* or *is the docs page slow for mobile visitors?* The numbers are anonymous counts. `ANALYTICS_AGENT_TOOLS=false` keeps them from agents.
+So you can ask: *which pages lost visitors since last week's release?*, *is the docs page slow for mobile visitors?*, or *which script fails in Safari?* The numbers are anonymous counts. `ANALYTICS_AGENT_TOOLS=false` keeps them from agents.
 
 The package ships an [agent skill](https://agentskills.io), which `laravel mcp:install` writes to `.agents/skills`.
 
@@ -319,6 +336,9 @@ Two things need the proxy's help:
 | `ANALYTICS_RETENTION_DAYS` | `730` | How long hits are kept. `0` keeps them forever |
 | `ANALYTICS_SESSION_MINUTES` | `30` | How long without a page view ends a visit |
 | `ANALYTICS_SCRIPT` | `true` | Whether the script is served and listened to |
+| `ANALYTICS_ERRORS` | `true` | Whether JavaScript errors in visitors' browsers are recorded |
+| `ANALYTICS_SPEED_SAMPLE` | `100` | Of how many visitors in a hundred speed is measured |
+| `ANALYTICS_HONOR_DO_NOT_TRACK` | `false` | Whether visitors whose browser sends `DNT: 1` or `Sec-GPC: 1` aren't counted at all |
 | `ANALYTICS_AGENT_TOOLS` | `true` | Whether agents may read reports |
 
 ## Storage and speed

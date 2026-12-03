@@ -24,7 +24,9 @@ mod hit;
 mod local;
 pub mod pattern;
 mod period;
+mod privacy;
 mod provider;
+mod rum;
 mod source;
 mod stats;
 mod store;
@@ -39,9 +41,9 @@ pub use event::{Event, event};
 pub use goals::{Step, funnel, goal};
 pub use period::{Bucket, Period};
 pub use provider::AnalyticsServiceProvider;
+pub use rum::{Group, Loading, PageChanges, PageSpeed, ScriptError, Speed, SpeedPoint, Vital};
 pub use stats::{
-    Count, Filter, Funnel, FunnelStep, Page, PageSpeed, Point, Reached, Row, Span, Speed, Stats,
-    Totals,
+    Count, Filter, Funnel, FunnelStep, Page, Point, Reached, Row, Span, Stats, Totals,
 };
 pub use store::Recorder;
 

@@ -43,8 +43,19 @@ pub(crate) fn register() {
             stats.events.truncate(limit);
             stats.not_found.truncate(limit);
             if let Some(speed) = &mut stats.speed {
+                // The whole of it is what `analytics_real_users` answers.
                 speed.pages.truncate(limit);
+                speed.series.clear();
+                for groups in [
+                    &mut speed.devices,
+                    &mut speed.browsers,
+                    &mut speed.countries,
+                    &mut speed.connections,
+                ] {
+                    groups.clear();
+                }
             }
+            stats.errors.truncate(limit);
 
             Ok(json!({ "summary": crate::commands::summary(&stats), "report": stats }))
         }),
@@ -93,6 +104,46 @@ pub(crate) fn register() {
                 "pages": changes(pages(&later), pages(&earlier)),
                 "sources": changes(sources(&later), sources(&earlier)),
             }))
+        }),
+    );
+
+    mcp::register(
+        filtered(Tool::new(
+            "analytics_real_users",
+            "Real user monitoring: how the site behaved in its visitors' browsers over a time span. The Core Web \
+             Vitals (LCP, INP, CLS, FCP, TTFB) with their 50th, 75th, and 95th percentile and the share of page \
+             loads that were good, fair, and poor; where a load's time went (DNS, connecting, first byte, DOM, \
+             load); the speed by page, device, browser, country, and kind of connection; how long page changes \
+             without a full load took; and the JavaScript errors visitors ran into, with the script and the line. \
+             Use it to find which page is slow for whom, and what breaks in which browser.",
+        ))
+        .optional_integer("limit", "How many rows each list has at most (1 to 100). By default 10.")
+        .closed_world()
+        .idempotent()
+        .handle(|arguments| async move {
+            let stats = crate::stats(period_of(&arguments), filter_of(&arguments))
+                .await
+                .map_err(|error| error.to_string())?;
+            let limit = usize::try_from(arguments["limit"].as_u64().unwrap_or(10))
+                .unwrap_or(10)
+                .clamp(1, 100);
+
+            let mut speed = stats.speed;
+            if let Some(speed) = &mut speed {
+                speed.pages.truncate(limit);
+                for groups in [
+                    &mut speed.devices,
+                    &mut speed.browsers,
+                    &mut speed.countries,
+                    &mut speed.connections,
+                ] {
+                    groups.truncate(limit);
+                }
+            }
+            let mut errors = stats.errors;
+            errors.truncate(limit);
+
+            Ok(json!({ "period": stats.period, "speed": speed, "errors": errors }))
         }),
     );
 

@@ -1,6 +1,6 @@
 ---
 name: analytics
-description: Reads and extends the visitor statistics of a Laravel for Rust application that uses the analytics-for-laravel-rust package (self-hosted, server-side, cookieless analytics). Use when asked how many visitors a site or a page has, where visitors come from, which pages gained or lost traffic, how fast pages are for real visitors (Core Web Vitals), how a goal or a funnel converts, or when adding an event, a goal, a funnel, or the analytics script to the application.
+description: Reads and extends the visitor statistics and the real user monitoring of a Laravel for Rust application that uses the analytics-for-laravel-rust package (self-hosted, server-side, cookieless analytics). Use when asked how many visitors a site or a page has, where visitors come from, which pages gained or lost traffic, how fast pages are for real visitors (Core Web Vitals, RUM), which JavaScript errors visitors run into, how a goal or a funnel converts, or when adding an event, a goal, a funnel, or the analytics script to the application.
 ---
 
 # Analytics
@@ -13,6 +13,7 @@ The `analytics` crate counts page views on the server and keeps them in the appl
 | --- | --- |
 | How many visitors, from where, on which pages? | `analytics_report` |
 | What changed since last week, or since a release? | `analytics_compare` |
+| Which page is slow, for whom? Which script fails in which browser? | `analytics_real_users` |
 | Is anyone on the site now? | `analytics_live` |
 
 From a terminal: `laravel analytics:report 30d --json`.
@@ -21,7 +22,9 @@ From a terminal: `laravel analytics:report 30d --json`.
 - Narrow a report with `path` (a pattern such as `/blog/**`), `source`, `channel`, `campaign`, `country`, `device`, or `browser`.
 - `totals` has the numbers of the span, `previous` those of the span right before. Report the change, not only the number.
 - A **visitor** is counted once a day, so a week's visitors are the sum of its days' visitors, not distinct people. Say "visitors" and don't call them "unique users".
-- `speed` is `null` until the script is on the pages. Its numbers are the 75th percentile across real visitors: `lcp_ms` up to 2500 is good, `inp_ms` up to 200, `cls` up to 0.1. To find out why a page is slow, measure it with the benchmark tools, if the application has them.
+- `speed` is real user monitoring, and `null` until the script is on the pages. Its numbers are the 75th percentile across real visitors: `lcp_ms` up to 2500 is good, `inp_ms` up to 200, `cls` up to 0.1. `vitals` has each one's p50, p75, p95 and the share of good, fair, and poor loads; `devices`, `browsers`, `countries`, and `connections` tell for whom it is slow.
+- A slow `ttfb_ms` points at the server or the network; a fast one with a slow `lcp_ms` points at the page: images, fonts, scripts. To find out why the server is slow, measure the path with the benchmark tools, if the application has them.
+- `errors` lists JavaScript errors visitors ran into, with `source` as `script:line:column`. Fix the most frequent first, and check `browsers`: an error in one browser only is usually a missing feature there.
 - `not_found` lists paths that were asked for and don't exist: candidates for a redirect.
 
 ## Recording an event

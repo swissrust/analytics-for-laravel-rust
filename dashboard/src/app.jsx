@@ -61,30 +61,36 @@ function useReport(period, filter, token, onDenied) {
   return { report, live, error };
 }
 
-function Chart({ series, metric, label }) {
+function Chart({ points, label, format = count }) {
   const box = useRef(null);
   const [hover, setHover] = useState(null);
   const width = 1000;
   const height = 240;
-  const pad = { top: 12, right: 8, bottom: 24, left: 44 };
-  const values = series.map((point) => point[metric]);
-  const top = Math.max(4, ...values);
-  const ceiling = Math.ceil(top / 4) * 4;
-  const x = (index) => pad.left + (series.length < 2 ? 0.5 : index / (series.length - 1)) * (width - pad.left - pad.right);
+  const pad = { top: 12, right: 8, bottom: 24, left: 52 };
+  const values = points.map((point) => point.value);
+  const top = Math.max(0, ...values.filter((value) => value != null));
+  const ceiling = top > 0 ? niceCeiling(top) : 4;
+  const x = (index) => pad.left + (points.length < 2 ? 0.5 : index / (points.length - 1)) * (width - pad.left - pad.right);
   const y = (value) => pad.top + (1 - value / ceiling) * (height - pad.top - pad.bottom);
-  const line = values.map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join('');
-  const area = `${line}L${x(values.length - 1)},${y(0)}L${x(0)},${y(0)}Z`;
-  const every = Math.max(1, Math.ceil(series.length / 8));
+  // A step without a measurement is a gap in the line, not a zero.
+  const runs = [];
+  values.forEach((value, index) => {
+    if (value == null) return;
+    const last = runs[runs.length - 1];
+    if (last && last[last.length - 1] === index - 1) last.push(index);
+    else runs.push([index]);
+  });
+  const every = Math.max(1, Math.ceil(points.length / 8));
   const short = (at) => (at.length > 10 ? at.slice(11) : at.length > 7 ? at.slice(5) : at);
 
   const move = (event) => {
     const bounds = box.current.getBoundingClientRect();
     const position = ((event.clientX - bounds.left) / bounds.width) * width;
-    const index = Math.round(((position - pad.left) / (width - pad.left - pad.right)) * (series.length - 1));
-    setHover(Math.min(series.length - 1, Math.max(0, index)));
+    const index = Math.round(((position - pad.left) / (width - pad.left - pad.right)) * (points.length - 1));
+    setHover(Math.min(points.length - 1, Math.max(0, index)));
   };
 
-  if (!series.length) return null;
+  if (!points.length) return null;
   return (
     <div className="chart" ref={box} onPointerMove={move} onPointerLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={`${label} over time`}>
@@ -93,28 +99,43 @@ function Chart({ series, metric, label }) {
           return (
             <g key={step}>
               <line x1={pad.left} x2={width - pad.right} y1={y(value)} y2={y(value)} stroke="var(--rule)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-              <text x={pad.left - 8} y={y(value) + 4} textAnchor="end">{count(value)}</text>
+              <text x={pad.left - 8} y={y(value) + 4} textAnchor="end">{format(value)}</text>
             </g>
           );
         })}
-        {series.map((point, index) =>
+        {points.map((point, index) =>
           index % every === 0 ? (
-            <text key={point.at} x={x(index)} y={height - 4} textAnchor={index === 0 ? 'start' : index === series.length - 1 ? 'end' : 'middle'}>{short(point.at)}</text>
+            <text key={point.at} x={x(index)} y={height - 4} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}>{short(point.at)}</text>
           ) : null,
         )}
-        <path d={area} fill="var(--wash)" />
-        <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-        {hover !== null && (
+        {runs.map((run) => {
+          const line = run.map((index, position) => `${position ? 'L' : 'M'}${x(index).toFixed(1)},${y(values[index]).toFixed(1)}`).join('');
+          const area = `${line}L${x(run[run.length - 1])},${y(0)}L${x(run[0])},${y(0)}Z`;
+          return (
+            <g key={run[0]}>
+              <path d={area} fill="var(--wash)" />
+              <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            </g>
+          );
+        })}
+        {hover !== null && values[hover] != null && (
           <line x1={x(hover)} x2={x(hover)} y1={pad.top} y2={y(0)} stroke="var(--ink)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         )}
       </svg>
       {hover !== null && (
-        <div className="tip" style={{ left: `${(x(hover) / width) * 100}%`, top: `${(y(values[hover]) / height) * 100}%` }}>
-          {series[hover].at} · {number.format(values[hover])} {label.toLowerCase()}
+        <div className="tip" style={{ left: `${(x(hover) / width) * 100}%`, top: `${(y(values[hover] ?? 0) / height) * 100}%` }}>
+          {points[hover].at} · {values[hover] == null ? 'not measured' : `${format(values[hover])} ${label}`}
         </div>
       )}
     </div>
   );
+}
+
+// The next round number above a value, so that the axis has labels worth reading.
+function niceCeiling(value) {
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 2, 4, 5, 8, 10].find((candidate) => candidate * magnitude >= value) || 10;
+  return step * magnitude;
 }
 
 function Rows({ rows, name = 'name', columns, onPick, empty }) {
@@ -170,42 +191,150 @@ function Panel({ title, tabs, children }) {
 }
 
 const RATINGS = { good: ['good', 'Good'], 'needs improvement': ['fair', 'Needs improvement'], poor: ['poor', 'Poor'] };
-const rate = (value, good, poor) => (value == null ? null : value <= good ? 'good' : value <= poor ? 'needs improvement' : 'poor');
+const seconds = (value) => (value == null ? '–' : value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`);
+const VITALS = {
+  LCP: ['Largest paint', 'When the main content was visible', seconds],
+  INP: ['Reaction', 'How long the page took to react to a click or a key', seconds],
+  CLS: ['Layout shift', 'How much the page jumped around while loading', (value) => (value == null ? '–' : value.toFixed(2))],
+  FCP: ['First paint', 'When anything was visible at all', seconds],
+  TTFB: ['First byte', 'How long the network and the server took to answer', seconds],
+};
+const rating = (value) => (RATINGS[value] || [])[1] || '–';
 
-function Vital({ title, value, rating }) {
-  const [tone, words] = RATINGS[rating] || ['', 'Not measured'];
+function VitalCard({ vital }) {
+  const [title, hint, format] = VITALS[vital.name];
+  const [tone, words] = RATINGS[vital.rating];
+  const shares = [['good', vital.good, 'good'], ['fair', vital.needs_improvement, 'fair'], ['poor', vital.poor, 'poor']];
   return (
-    <div className={`vital ${tone}`}>
-      <small>{title}</small>
-      <b>{value ?? '–'}</b>
-      <small>{words}</small>
+    <div className={`vital ${tone}`} title={hint}>
+      <small>{title} · {vital.name}</small>
+      <b>{format(vital.p75)}</b>
+      <small>{words} for 3 in 4 visitors</small>
+      <div className="shares" role="img" aria-label={`${vital.good}% good, ${vital.needs_improvement}% fair, ${vital.poor}% poor`}>
+        {shares.map(([key, share]) => (share > 0 ? <i key={key} className={key} style={{ flexGrow: share }} /> : null))}
+      </div>
+      <div className="legend">
+        {shares.map(([key, share, word]) => <span key={key}><i className={key} />{word} {share}%</span>)}
+      </div>
+      <small>Half under {format(vital.p50)} · 1 in 20 over {format(vital.p95)}</small>
     </div>
   );
 }
 
-function Speed({ speed, onPick }) {
+function Loading({ loading }) {
+  const phases = [
+    ['DNS', loading.dns_ms, 'Looking up the name'],
+    ['Connected', loading.connect_ms == null || loading.dns_ms == null ? null : loading.dns_ms + loading.connect_ms, 'With the TLS handshake'],
+    ['First byte', loading.ttfb_ms, 'Network and server'],
+    ['Document ready', loading.dom_ms, 'Read, and its scripts ran'],
+    ['Loaded', loading.load_ms, 'Everything the page asked for'],
+  ].filter(([, at]) => at != null);
+  const end = Math.max(1, ...phases.map(([, at]) => at));
+  return (
+    <table>
+      <thead><tr><th></th><th>After</th></tr></thead>
+      <tbody>
+        {phases.map(([name, at, hint]) => (
+          <tr key={name}>
+            <td title={hint}><i className="bar" style={{ width: `${(at / end) * 100}%` }} /><span>{name}</span></td>
+            <td>{seconds(at)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function RealUsers({ speed, errors, pick }) {
+  const [metric, setMetric] = useState('lcp_ms');
   if (!speed) {
-    return <p className="empty">Add the script to your pages to see how fast they are for real visitors.</p>;
+    return (
+      <section className="wide">
+        <div><h2>Real users</h2></div>
+        <p className="empty">Add the script to your pages to see how fast they are for real visitors, on their devices and networks: <code>&lt;script defer src="/_analytics/script.js"&gt;&lt;/script&gt;</code></p>
+        <Errors errors={errors} />
+      </section>
+    );
   }
-  const ms = (value) => (value == null ? null : `${(value / 1000).toFixed(2)} s`);
+  const charted = { lcp_ms: ['LCP', seconds], inp_ms: ['INP', seconds], cls: ['CLS', (value) => value.toFixed(2)] };
+  const columns = [
+    ['samples', 'Loads'],
+    ['lcp_ms', 'LCP', seconds],
+    ['inp_ms', 'INP', seconds],
+    ['cls', 'CLS', (value) => value.toFixed(2)],
+    ['ttfb_ms', 'First byte', seconds],
+    ['rating', '', rating],
+  ];
   return (
     <>
-      <div className="vitals">
-        <Vital title="Largest paint (LCP)" value={ms(speed.lcp_ms)} rating={rate(speed.lcp_ms, 2500, 4000)} />
-        <Vital title="Reaction (INP)" value={speed.inp_ms == null ? null : `${Math.round(speed.inp_ms)} ms`} rating={rate(speed.inp_ms, 200, 500)} />
-        <Vital title="Layout shift (CLS)" value={speed.cls == null ? null : speed.cls.toFixed(2)} rating={rate(speed.cls, 0.1, 0.25)} />
+      <section className="wide">
+        <div>
+          <h2>Real users</h2>
+          <span className="note">{count(speed.samples)} page loads measured in visitors' browsers · 75th percentile</span>
+        </div>
+        <div className="vitals">{speed.vitals.map((vital) => <VitalCard key={vital.name} vital={vital} />)}</div>
+        <div className="tabs">
+          {Object.entries(charted).map(([key, [name]]) => (
+            <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>{name} over time</button>
+          ))}
+        </div>
+        <Chart points={speed.series.map((point) => ({ at: point.at, value: point[metric] }))} label={charted[metric][0]} format={charted[metric][1]} />
+      </section>
+      <div className="grid">
+        <Panel title="Slow for whom" tabs={['Page', 'Device', 'Browser', 'Country', 'Connection']}>
+          {(tab) => (
+            <Rows
+              rows={[speed.pages, speed.devices, speed.browsers, speed.countries, speed.connections][tab]}
+              name={tab === 0 ? 'path' : 'name'}
+              columns={columns}
+              onPick={tab < 4 ? pick(['path', 'device', 'browser', 'country'][tab]) : undefined}
+              empty={tab === 3 ? 'Countries need a proxy that names them.' : tab === 4 ? 'Not every browser tells its kind of connection.' : undefined}
+            />
+          )}
+        </Panel>
+        <Panel title="Where a load's time goes" tabs={['Page loads', 'Page changes']}>
+          {(tab) =>
+            tab === 0 ? (
+              speed.loading ? <Loading loading={speed.loading} /> : <p className="empty">Nothing yet.</p>
+            ) : speed.page_changes ? (
+              <table>
+                <thead><tr><th></th><th>Took</th></tr></thead>
+                <tbody>
+                  {[['Half of them under', speed.page_changes.p50_ms], ['3 in 4 under', speed.page_changes.p75_ms], ['1 in 20 over', speed.page_changes.p95_ms]].map(([name, ms]) => (
+                    <tr key={name}><td><span>{name}</span></td><td>{seconds(ms)}</td></tr>
+                  ))}
+                  <tr><td><span>Changes measured</span></td><td>{count(speed.page_changes.samples)}</td></tr>
+                </tbody>
+              </table>
+            ) : (
+              <p className="empty">Page changes without a full load, as Inertia makes them, are timed here.</p>
+            )
+          }
+        </Panel>
       </div>
-      <Rows
-        rows={speed.pages}
-        name="path"
-        onPick={onPick}
-        columns={[
-          ['samples', 'Loads'],
-          ['lcp_ms', 'LCP', (value) => `${(value / 1000).toFixed(1)}s`],
-          ['rating', 'Rating', (value) => (RATINGS[value] || [])[1] || '–'],
-        ]}
-      />
+      <section className="wide"><div><h2>Errors in visitors' browsers</h2></div><Errors errors={errors} /></section>
     </>
+  );
+}
+
+function Errors({ errors }) {
+  if (!errors || !errors.length) return <p className="empty">No script failed for a visitor.</p>;
+  return (
+    <table className="errors">
+      <thead><tr><th></th><th>Times</th><th>Visitors</th><th>Browsers</th></tr></thead>
+      <tbody>
+        {errors.slice(0, 15).map((error) => (
+          <tr key={error.message + error.source}>
+            <td title={`${error.message}\n${error.pages.join(', ')}`}>
+              <span><strong>{error.message}</strong>{error.source && <em> {error.source}</em>}</span>
+            </td>
+            <td>{count(error.count)}</td>
+            <td>{count(error.visitors)}</td>
+            <td>{error.browsers.join(', ')}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -276,7 +405,7 @@ function Dashboard({ token, onDenied }) {
         <div className="tile"><dt>Bounce rate</dt><dd>{totals.bounce_rate}%</dd><em>{previous && previous.visits ? `${previous.bounce_rate}% before` : ' '}</em></div>
         <div className="tile"><dt>Visit length</dt><dd>{duration(totals.visit_seconds)}</dd><em>{totals.views_per_visit} pages a visit</em></div>
       </dl>
-      <Chart series={report.series} metric={metric} label={label} />
+      <Chart points={report.series.map((point) => ({ at: point.at, value: point[metric] }))} label={label.toLowerCase()} />
       <div className="grid">
         <Panel title="Pages" tabs={['Top', 'Entry', 'Exit']}>
           {(tab) => {
@@ -324,16 +453,11 @@ function Dashboard({ token, onDenied }) {
             )
           }
         </Panel>
-        <Panel title="Speed for visitors" tabs={['Vitals', 'Not found']}>
-          {(tab) =>
-            tab === 0 ? (
-              <Speed speed={report.speed} onPick={pick('path')} />
-            ) : (
-              <Rows rows={report.not_found} columns={[['count', 'Times']]} empty="No page was asked for that doesn't exist." />
-            )
-          }
+        <Panel title="Pages that weren't found" tabs={['Asked for']}>
+          {() => <Rows rows={report.not_found} columns={[['count', 'Times']]} empty="No page was asked for that doesn't exist." />}
         </Panel>
       </div>
+      <RealUsers speed={report.speed} errors={report.errors} pick={pick} />
       <footer>Counted on the server, without cookies. A visitor is a number that changes every day.</footer>
     </>
   );

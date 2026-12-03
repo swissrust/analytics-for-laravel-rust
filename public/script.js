@@ -147,10 +147,57 @@
     sent = true;
     const inp = interactionToNextPaint();
     if (inp !== undefined) speed.inp = inp;
+    // Where the time of the load went, and over what kind of connection.
+    if (navigation) {
+      speed.dns = navigation.domainLookupEnd - navigation.domainLookupStart;
+      speed.con = navigation.connectEnd - navigation.connectStart;
+      if (navigation.domContentLoadedEventEnd > 0) speed.dom = navigation.domContentLoadedEventEnd;
+      if (navigation.loadEventEnd > 0) speed.load = navigation.loadEventEnd;
+    }
+    if (navigator.connection && navigator.connection.effectiveType) speed.net = navigator.connection.effectiveType;
     if (speed.lcp !== undefined || speed.ttfb !== undefined || speed.fcp !== undefined) send(speed);
   };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') report();
   });
   addEventListener('pagehide', report);
+
+  // Page changes without a full load, as Inertia makes them: from the click to the new page.
+  let changeStarted = 0;
+  let changeSucceeded = false;
+  document.addEventListener('inertia:start', (event) => {
+    const visit = (event.detail && event.detail.visit) || {};
+    const isAPageChange = (visit.method || 'get') === 'get' && !visit.prefetch && !(visit.only && visit.only.length);
+    changeStarted = isAPageChange ? performance.now() : 0;
+    changeSucceeded = false;
+  });
+  document.addEventListener('inertia:success', () => (changeSucceeded = true));
+  document.addEventListener('inertia:finish', () => {
+    if (!changeStarted || !changeSucceeded) return;
+    const took = performance.now() - changeStarted;
+    changeStarted = 0;
+    // After the new page is in place, so that the time is counted for it.
+    setTimeout(() => send({ t: 'nav', ms: took }), 0);
+  });
+
+  // Errors in the page's scripts: the message and the place, a few a page at most. The server
+  // takes out of a message what could identify somebody before it stores it.
+  let errorsLeft = 5;
+  const reported = new Set();
+  const reportError = (message, source, line, column) => {
+    const text = String(message || '').slice(0, 300);
+    const key = text + source + line;
+    if (!text || errorsLeft <= 0 || reported.has(key)) return;
+    reported.add(key);
+    errorsLeft -= 1;
+    send({ t: 'error', msg: text, src: source || '', line: line || 0, col: column || 0 });
+  };
+  addEventListener('error', (event) => {
+    // A failed image or stylesheet also fires `error`, without a message: that isn't a script's error.
+    if (event.message) reportError(event.message, event.filename, event.lineno, event.colno);
+  });
+  addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    reportError((reason && (reason.message || reason.toString())) || 'Unhandled promise rejection', '', 0, 0);
+  });
 })();

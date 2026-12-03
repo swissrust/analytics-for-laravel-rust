@@ -8,6 +8,8 @@ pub(crate) const PAGE_VIEW: i16 = 0;
 pub(crate) const EVENT: i16 = 1;
 /// How fast a page was for its visitor.
 pub(crate) const SPEED: i16 = 2;
+/// A JavaScript error in a visitor's browser.
+pub(crate) const ERROR: i16 = 3;
 
 /// A row of `analytics_hits`. Nothing in it names a person: the visitor is a number that
 /// changes every day, and neither the address nor the `User-Agent` is kept.

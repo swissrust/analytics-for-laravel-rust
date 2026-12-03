@@ -83,6 +83,7 @@ pub(crate) async fn seen(
             request.ip(),
             config.ignore_ips.as_deref().unwrap_or_default(),
         )
+        || (config.honor_do_not_track && asks_not_to_be_tracked(request))
     {
         return None;
     }
@@ -122,6 +123,11 @@ pub(crate) async fn seen(
         device: Some(agent.device.to_owned()),
         ..Hit::default()
     })
+}
+
+/// Whether the browser asks not to be tracked, with either of the two headers for it.
+fn asks_not_to_be_tracked(request: &Request) -> bool {
+    request.header("dnt") == Some("1") || request.header("sec-gpc") == Some("1")
 }
 
 /// The visitor of the request that is being handled, as the start of a hit.
