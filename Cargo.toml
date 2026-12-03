@@ -1,6 +1,6 @@
 [package]
 name = "analytics-for-laravel-rust"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.99"
 description = "Self-hosted, privacy-friendly web analytics for Laravel for Rust applications: counted on the server without cookies, with real-user speed, events, goals, funnels, a dashboard, and tools for AI agents."
@@ -11,6 +11,14 @@ readme = "README.md"
 keywords = ["laravel", "analytics", "privacy", "web-vitals", "mcp"]
 categories = ["web-programming"]
 include = ["/src/**", "/skills/**", "/database/**", "/public/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE.md", "/CHANGELOG.md"]
+
+[package.metadata.docs.rs]
+features = ["docs-rs"]
+
+[features]
+# The framework's database needs a driver to build. Your application chooses one; this one is
+# only for building the documentation.
+docs-rs = ["laravel-rust/database-sqlite"]
 
 [lib]
 name = "analytics"
