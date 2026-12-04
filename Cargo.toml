@@ -1,6 +1,6 @@
 [package]
 name = "analytics-for-laravel-rust"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Self-hosted, privacy-friendly web analytics for Laravel for Rust applications: counted on the server without cookies, with real-user speed, events, goals, funnels, a dashboard, and tools for AI agents."
@@ -25,8 +25,8 @@ name = "analytics"
 
 [dependencies]
 jiff = "1"
-laravel-rust = { version = "0.1", default-features = false, features = ["database"] }
-mcp-for-laravel-rust = "1.2.0"
+laravel-rust = { version = "0.2", default-features = false, features = ["database"] }
+mcp-for-laravel-rust = "2.0.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -34,5 +34,5 @@ tokio = { version = "1", features = ["rt", "sync"] }
 tracing = "0.1"
 
 [dev-dependencies]
-laravel-rust = { version = "0.1", default-features = false, features = ["database-sqlite"] }
+laravel-rust = { version = "0.2", default-features = false, features = ["database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt"] }

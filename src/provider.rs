@@ -12,6 +12,8 @@ use crate::config::{AnalyticsConfig, SHORTEST_TOKEN};
 use crate::store::Recorder;
 use crate::{collect, dashboard};
 
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 /// How long hits wait in memory before they are written.
 const WRITE_EVERY: Duration = Duration::from_secs(3);
 /// How often old hits are forgotten.
@@ -43,8 +45,7 @@ impl ServiceProvider for AnalyticsServiceProvider {
         }
 
         app.discover(env!("CARGO_CRATE_NAME"));
-        app.migrations()
-            .add(laravel::db::migrations!("database/migrations"));
+        app.migrations().add(migrations());
         app.instance(Recorder::default());
         app.instance(Mutex::new(Senders::default()));
 
